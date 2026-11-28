@@ -3984,12 +3984,15 @@ MacroAssemblerPPCCompat::callWithABIOptimized(void *fun, MoveOp::Type result)
 	uint32_t stackAdjust = 0;
 	ispew("vv -- callWithABI(void *, result) -- vv");
 
-    if ((uint32_t)fun & 0xfc000000) { // won't fit in 26 bits
+    // bla sign-extends its 26-bit field: only 0x00000000-0x01FFFFFF and
+    // 0xFE000000-0xFFFFFFFF can be reached directly.
+    bool farCall = !JOffImm26::IsInRange((int32_t)fun);
+    if (farCall) {
         x_li32(addressTempRegister, (uint32_t)fun);
         x_mtctr(addressTempRegister); // Load CTR here to avoid nops later.
     }
     asMasm().callWithABIPre(&stackAdjust);
-    if ((uint32_t)fun & 0xfc000000) { // won't fit in 26 bits
+    if (farCall) {
         bctr(LinkB);
     } else {
         _b((uint32_t)fun, AbsoluteBranch, LinkB);
