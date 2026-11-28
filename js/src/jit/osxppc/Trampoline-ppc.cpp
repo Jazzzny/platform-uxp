@@ -842,13 +842,15 @@ JitRuntime::generateVMWrapper(JSContext *cx, const VMFunction &f)
     JS_STATIC_ASSERT((Register::Codes::VolatileMask &
         ~Register::Codes::WrapperMask) == 0);
 
-    // We can try to make this a direct call with a quick bl iff the
-    // target address can be expressed in 26 bits. We can't really do this
+    // We can try to make this a direct call with a quick bla iff the
+    // target address fits bla's sign-extended 26-bit field, i.e. it is
+    // below 0x02000000 or at/above 0xFE000000. We can't really do this
     // in an offset because we don't know this wrapper's final location. If
     // a long call, load the address into CTR here because we will need both
 	// temp registers later, and the CPU can load it into cache at
 	// its leisure (G5 especially).
-    if ((uint32_t)f.wrapped & 0xfc000000) { // won't fit in 26 bits
+    bool farCall = !JOffImm26::IsInRange((int32_t)f.wrapped);
+    if (farCall) {
 	    masm.x_li32(tempRegister, (uint32_t)f.wrapped);
 	    masm.x_mtctr(tempRegister);
     }
@@ -976,7 +978,7 @@ JitRuntime::generateVMWrapper(JSContext *cx, const VMFunction &f)
     // Keep this sequence open-coded: argsBase lives in r12 above, and the
     // argument move resolver in callWithABIPre still needs it.
     masm.callWithABIPre(&stackAdjust);
-    if ((uint32_t)f.wrapped & 0xfc000000) {
+    if (farCall) {
         masm.x_li32(tempRegister, (uint32_t)f.wrapped);
         masm.x_mtctr(tempRegister);
         masm.bctr(Assembler::LinkB);
